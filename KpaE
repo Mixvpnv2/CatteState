@@ -12,20 +12,7 @@ local container = Instance.new("Folder", gethui and gethui() or coreGui);
 
 runService.RenderStepped:Connect(function()
 	camera = workspace.CurrentCamera;
-end)
-
-
--- local runService = game:GetService("RunService");
--- local players = game:GetService("Players");
--- local workspace = game:GetService("Workspace");
-
--- yer = players.LocalPlayer;
--- local camera = workspace.CurrentCamera;
--- local container = Instance.new("Folder",
--- 	gethui and gethui() or game:GetService("CoreGui"));
--- runService.RenderStepped:Connect(function()
--- 	camera = workspace.CurrentCamera
--- end)
+end);
 
 local floor = math.floor;
 local round = math.round;
@@ -114,7 +101,6 @@ local function calculateCorners(cframe, size)
 end
 
 local function rotateVector(vector, radians)
-	-- https://stackoverflow.com/questions/28112315/how-do-i-rotate-a-vector  rig
 	local x, y = vector.X, vector.Y;
 	local c, s = cos(radians), sin(radians);
 	return Vector2.new(x*c - y*s, x*s + y*c);
@@ -212,31 +198,42 @@ function EspObject:Update()
 	local interface = self.interface;
 
 	self.options = interface.teamSettings[interface.isFriendly(self.player) and "friendly" or "enemy"];
-	if not self.options.enabled then 
-		self.enabled = false
-		return 
+	self.enabled = self.options.enabled and not
+		(#interface.whitelist > 0 and not find(interface.whitelist, self.player.UserId));
+	
+	-- БЫСТРЫЙ ВЫХОД (Оптимизация): если ESP выключен для этого типа, не считаем координаты
+	if not self.enabled then
+		self.character = nil;
+		self.charCache = {};
+		self.onScreen = false;
+		return;
 	end
 
 	self.character = interface.getCharacter(self.player);
+	if not self.character then
+		self.charCache = {};
+		self.onScreen = false;
+		return;
+	end
+
 	self.health, self.maxHealth = interface.getHealth(self.player);
 	self.weapon = interface.getWeapon(self.player);
-	self.enabled = self.options.enabled and self.character and not
-		(#interface.whitelist > 0 and not find(interface.whitelist, self.player.UserId));
 
-	local head = self.enabled and findFirstChild(self.character, "Head");
+	local head = findFirstChild(self.character, "Head");
 	if not head then
 		self.charCache = {};
 		self.onScreen = false;
 		return;
 	end
 
-	local _, onScreen = worldToScreen(head.Position);
+	local _, onScreen, depth = worldToScreen(head.Position); -- Исправлено: добавлен depth
 	self.onScreen = onScreen;
 	if camera then
 		self.distance = (camera.CFrame.p - head.Position).Magnitude;
 	end
 
-	if interface.sharedSettings.limitDistance and depth > interface.sharedSettings.maxDistance then
+	-- Исправлено: проверка depth не равна nil
+	if interface.sharedSettings.limitDistance and depth and depth > interface.sharedSettings.maxDistance then
 		self.onScreen = false;
 	end
 
@@ -266,23 +263,21 @@ function EspObject:Update()
 end
 
 function EspObject:Render()
-	local enabled = self.enabled or false;
-	if not enabled then 
-		for _, v in pairs(self.drawings.visible) do v.Visible = false end
-		for _, v in pairs(self.drawings.hidden) do v.Visible = false end
-		for _, face in pairs(self.drawings.box3d) do 
-			for _, v in pairs(face) do v.Visible = false end 
-		end
-		return 
-	end
-	
 	local onScreen = self.onScreen or false;
+	local enabled = self.enabled or false;
 	local visible = self.drawings.visible;
 	local hidden = self.drawings.hidden;
 	local box3d = self.drawings.box3d;
 	local interface = self.interface;
 	local options = self.options;
 	local corners = self.corners;
+
+	if not enabled or not onScreen then
+		for _, v in pairs(visible) do v.Visible = false end
+		for _, v in pairs(hidden) do v.Visible = false end
+		for _, face in pairs(box3d) do for _, v in pairs(face) do v.Visible = false end end
+		return
+	end
 
 	visible.box.Visible = enabled and onScreen and options.box;
 	visible.boxOutline.Visible = visible.box.Visible and options.boxOutline;
